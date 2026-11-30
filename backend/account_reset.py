@@ -1,4 +1,4 @@
-"""Confirm account resets through Supabase Auth and remove owner-scoped data."""
+"""Confirm signed-in account resets and remove owner-scoped data."""
 
 import os
 import re
@@ -37,48 +37,25 @@ async def reset_user(client):
         raise HTTPException(401, "Sign in again to reset your data.")
     if response.is_error:
         raise HTTPException(503, "Could not verify your account. Try again.")
-    user = response.json()
-    email = user.get("email")
-    if not email:
-        raise HTTPException(409, "Your signed-in account has no email address. Sign in with an email-based account.")
-    if not user.get("email_confirmed_at"):
-        raise HTTPException(409, "Verify your account email before requesting a reset.")
-    return str(UUID(user["id"])), email
+    return response.json()
 
 
 async def request_reset(client):
-    owner, email = await reset_user(client)
+    user = await reset_user(client)
+    owner = str(UUID(user["id"]))
     request_id = str(uuid4())
     expires = datetime.now(timezone.utc) + timedelta(minutes=15)
     async with reset_service(client) as service:
-        existing = await send(service, "GET", "/rest/v1/account_reset_requests", params={
-            "select": "request_id", "user_id": "eq." + owner, "limit": 1,
-        })
-        if existing.is_error:
-            raise HTTPException(503, "Account reset needs migration 014 and a server-side Supabase key.")
-        result = await send(client, "POST", str(client.base_url.join("/auth/v1/otp")),
-                            json={"email": email, "create_user": False})
-        if result.is_error:
-            try:
-                auth_error = result.json()
-            except ValueError:
-                auth_error = {}
-            error_code = auth_error.get("code") if isinstance(auth_error, dict) else None
-            if error_code == "email_address_not_authorized":
-                raise HTTPException(503, "The app’s email provider cannot deliver to your sign-in address. Oopsie needs custom SMTP in Supabase.")
-            if error_code == "over_email_send_rate_limit":
-                raise HTTPException(429, "Oopsie’s email sending limit was reached. Try again later.")
-            if result.status_code == 429:
-                raise HTTPException(429, "Wait a minute before requesting another code.")
-            raise HTTPException(503, "Could not send a reset code to your sign-in email. Try again later.")
-        pending = await send(service, "POST", "/rest/v1/account_reset_requests", params={"on_conflict": "user_id"},
+        pending = await send(service, "POST", "/rest/v1/account_reset_requests",
+                             params={"on_conflict": "user_id"},
                              headers={"Prefer": "resolution=merge-duplicates"}, json={
-                                 "user_id": owner, "email": email, "request_id": request_id,
-                                 "expires_at": expires.isoformat(), "completed_at": None,
+                                 "user_id": owner, "email": user.get("email") or "",
+                                 "request_id": request_id, "expires_at": expires.isoformat(),
+                                 "completed_at": None,
                              })
         if pending.is_error:
-            raise HTTPException(503, "Account reset needs migration 014 and a server-side Supabase key.")
-    return {"request_id": request_id, "email": email}
+            raise HTTPException(503, "Account reset needs migration 014 and a valid Supabase server key.")
+    return {"request_id": request_id}
 
 
 async def remove_feedback(service, owner, reset_at):
@@ -105,42 +82,28 @@ async def remove_feedback(service, owner, reset_at):
             raise HTTPException(503, "Could not remove submitted receipt photos. Retry this reset.")
 
 
-async def confirm_reset(client, request_id: UUID, code: str):
-    owner, email = await reset_user(client)
+async def confirm_reset(client, request_id: UUID):
+    user = await reset_user(client)
+    owner = str(UUID(user["id"]))
     async with reset_service(client) as service:
-        pending = await send(service, "GET", "/rest/v1/account_reset_requests", params={
+        filters = {
             "user_id": "eq." + owner, "request_id": "eq." + str(request_id),
-            "select": "email,expires_at,completed_at",
+        }
+        pending = await send(service, "GET", "/rest/v1/account_reset_requests", params={
+            **filters, "select": "expires_at,completed_at",
         })
         if pending.is_error:
             raise HTTPException(503, "Could not verify your reset request. Try again.")
         records = pending.json()
         record = records[0] if records else None
-        if not record or record["email"] != email or datetime.fromisoformat(record["expires_at"]) <= datetime.now(timezone.utc):
-            raise HTTPException(409, "This reset request expired. Request a new code.")
-
+        if not record or (record["completed_at"] is None
+                          and datetime.fromisoformat(record["expires_at"]) <= datetime.now(timezone.utc)):
+            raise HTTPException(409, "This reset request expired or was replaced. Close this dialog and start again.")
         if record["completed_at"] is None:
-            verified = await send(client, "POST", str(client.base_url.join("/auth/v1/verify")),
-                                  json={"email": email, "token": code, "type": "email"})
-            if verified.status_code == 429:
-                raise HTTPException(429, "Too many attempts. Wait before trying again.")
-            if verified.status_code in (400, 401, 403, 422):
-                raise HTTPException(400, "That code is incorrect or expired.")
-            if verified.is_error:
-                raise HTTPException(503, "Could not verify the code. Try again.")
-            proof = verified.json()
-            if proof.get("user", {}).get("id") != owner or not proof.get("access_token"):
-                raise HTTPException(403, "The code did not verify this account.")
-            # Email verification creates a secondary Auth session. Keep the user's original session.
-            try:
-                await send(client, "POST", str(client.base_url.join("/auth/v1/logout")), params={"scope": "local"},
-                           headers={"Authorization": "Bearer " + proof["access_token"]})
-            except HTTPException:
-                pass
             result = await send(service, "POST", "/rest/v1/rpc/reset_oopsie_data",
                                 json={"reset_owner": owner, "confirmation": str(request_id)})
             if result.is_error:
-                raise HTTPException(503, "Could not reset your data. Request a fresh code and try again.")
+                raise HTTPException(503, "Could not reset your data. Try again.")
             reset_at = datetime.fromisoformat(result.json())
         else:
             reset_at = datetime.fromisoformat(record["completed_at"])

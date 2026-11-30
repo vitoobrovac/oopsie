@@ -132,23 +132,13 @@ Migration `018` enables **Due date** plans. Enter a target, any savings you alre
 
 Weekly budgets follow the first day of the week in Settings. Monthly budgets follow the configured reporting month, yearly budgets use the calendar year, and one-time budgets count spending from their chosen start date. Overview flags budgets when spending reaches 80% of the limit.
 
-Oopsie takes the reset recipient from the signed-in Supabase Auth account, including accounts that sign in with Google. The app shows the sign-in address before requesting a code. To enable reset email in the hosted app:
+### Resetting app data
 
-1. In Supabase **Authentication → Email Templates → Magic Link**, set the subject to **Confirm your Oopsie data reset**. Paste the body below. The app uses this OTP template for reset. Email/password signup and Google login keep their existing settings.
-2. In Supabase **Authentication → SMTP Settings**, configure a custom SMTP provider if your project uses default mail and needs to send to addresses outside the project team. Verify delivery with a disposable test account before enabling the flow for real users.
-3. Apply migration `014_account_reset.sql` if it has not been applied. In Render, open the FastAPI service's **Environment** and set `SUPABASE_SECRET_KEY` to a server-only secret key from the same Supabase project. A legacy `SUPABASE_SERVICE_ROLE_KEY` also works. Keep the key exclusively on the API, including in local development, and redeploy the API after saving the variable.
-4. In the test account, request a code through **Settings → Reset my data**. Check that a wrong code leaves entries intact. Confirm with the email code and check that the ledger, receipts, schedules, planning data and Hunt progress are cleared while sign-in still works.
+Sign in and open **Settings → Reset my data → Confirm and reset**. The API checks the signed-in account on both stages of the request. The reset removes app data and submitted receipt feedback photos. The Supabase account and sign-in method remain available afterward. Supabase sends sign-in emails through its existing settings.
 
-```html
-<h2>Confirm your Oopsie data reset</h2>
-<p>Enter this code in Oopsie Settings to confirm that you want to permanently erase your app data.</p>
-<p><strong>{{ .Token }}</strong></p>
-<p>If you did not request a reset, ignore this email.</p>
-```
+Apply the existing `014_account_reset.sql` migration if it has not been applied. The FastAPI service needs `SUPABASE_SECRET_KEY` or the legacy `SUPABASE_SERVICE_ROLE_KEY` from the same Supabase project. Keep the key exclusively on the API. Reset works without an email provider. [Supabase API keys](https://supabase.com/docs/guides/api/api-keys)
 
-The request expires after 15 minutes. The reset also removes receipt photos submitted for scan feedback. Resetting your app data keeps your Supabase account and sign-in method.
-
-[Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [Supabase SMTP settings](https://supabase.com/docs/guides/auth/auth-smtp) · [Supabase API keys](https://supabase.com/docs/guides/api/api-keys)
+Use a disposable test account to verify the reset. Open the dialog and cancel to check that data is still present. Then confirm and check that the ledger, receipts, schedules, planning data, and Hunt progress are cleared and that you can sign in again.
 
 ## Move the website to a Render Static Site
 

@@ -239,17 +239,16 @@ Database = Annotated[httpx.AsyncClient, Depends(database)]
 class ResetConfirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    code: Annotated[str, StringConstraints(pattern=r"^[0-9]{6,10}$")]
 
 
 @app.post("/v1/account/reset/request")
-async def send_account_reset(client: Database):
+async def prepare_account_reset(client: Database):
     return await request_reset(client)
 
 
 @app.post("/v1/account/reset/confirm", status_code=204)
 async def reset_account(confirmation: ResetConfirmation, client: Database):
-    await confirm_reset(client, confirmation.request_id, confirmation.code)
+    await confirm_reset(client, confirmation.request_id)
     return Response(status_code=204)
 
 
