@@ -132,11 +132,11 @@ Migration `018` enables **Due date** plans. Enter a target, any savings you alre
 
 Weekly budgets follow the first day of the week in Settings. Monthly budgets follow the configured reporting month, yearly budgets use the calendar year, and one-time budgets count spending from their chosen start date. Overview flags budgets when spending reaches 80% of the limit.
 
-To enable reset email in the hosted app:
+Oopsie takes the reset recipient from the signed-in Supabase Auth account, including accounts that sign in with Google. The app shows the sign-in address before requesting a code. To enable reset email in the hosted app:
 
 1. In Supabase **Authentication → Email Templates → Magic Link**, set the subject to **Confirm your Oopsie data reset**. Paste the body below. The app uses this OTP template for reset. Email/password signup and Google login keep their existing settings.
 2. In Supabase **Authentication → SMTP Settings**, configure a custom SMTP provider if your project uses default mail and needs to send to addresses outside the project team. Verify delivery with a disposable test account before enabling the flow for real users.
-3. In the FastAPI service's environment, set `SUPABASE_SECRET_KEY` to a server-only secret key from this Supabase project. A legacy `SUPABASE_SERVICE_ROLE_KEY` also works. Keep the key exclusively on the API, including in local development.
+3. Apply migration `014_account_reset.sql` if it has not been applied. In Render, open the FastAPI service's **Environment** and set `SUPABASE_SECRET_KEY` to a server-only secret key from the same Supabase project. A legacy `SUPABASE_SERVICE_ROLE_KEY` also works. Keep the key exclusively on the API, including in local development, and redeploy the API after saving the variable.
 4. In the test account, request a code through **Settings → Reset my data**. Check that a wrong code leaves entries intact. Confirm with the email code and check that the ledger, receipts, schedules, planning data and Hunt progress are cleared while sign-in still works.
 
 ```html

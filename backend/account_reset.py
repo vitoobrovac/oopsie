@@ -15,7 +15,7 @@ PHOTO_NAME = re.compile(r"[0-9a-f-]{36}\.(?:jpg|png|webp)")
 def reset_service(client: httpx.AsyncClient):
     key = os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
     if not key:
-        raise HTTPException(503, "Account reset email is not configured yet.")
+        raise HTTPException(503, "Account reset is unavailable because the Oopsie API is missing its Supabase server key.")
     headers = {"apikey": key}
     if key.startswith("eyJ"):
         headers["Authorization"] = "Bearer " + key
@@ -36,9 +36,12 @@ async def reset_user(client):
     if response.is_error:
         raise HTTPException(503, "Could not verify your account. Try again.")
     user = response.json()
-    if not user.get("email") or not user.get("email_confirmed_at"):
+    email = user.get("email")
+    if not email:
+        raise HTTPException(409, "Your signed-in account has no email address. Sign in with an email-based account.")
+    if not user.get("email_confirmed_at"):
         raise HTTPException(409, "Verify your account email before requesting a reset.")
-    return str(UUID(user["id"])), user["email"]
+    return str(UUID(user["id"])), email
 
 
 async def request_reset(client):
@@ -53,10 +56,19 @@ async def request_reset(client):
             raise HTTPException(503, "Account reset needs migration 014 and a server-side Supabase key.")
         result = await send(client, "POST", str(client.base_url.join("/auth/v1/otp")),
                             json={"email": email, "create_user": False})
-        if result.status_code == 429:
-            raise HTTPException(429, "Wait a minute before requesting another code.")
         if result.is_error:
-            raise HTTPException(503, "Could not send the reset email. Check the email setup or try again.")
+            try:
+                auth_error = result.json()
+            except ValueError:
+                auth_error = {}
+            error_code = auth_error.get("code") if isinstance(auth_error, dict) else None
+            if error_code == "email_address_not_authorized":
+                raise HTTPException(503, "The app’s email provider cannot deliver to your sign-in address. Oopsie needs custom SMTP in Supabase.")
+            if error_code == "over_email_send_rate_limit":
+                raise HTTPException(429, "Oopsie’s email sending limit was reached. Try again later.")
+            if result.status_code == 429:
+                raise HTTPException(429, "Wait a minute before requesting another code.")
+            raise HTTPException(503, "Could not send a reset code to your sign-in email. Try again later.")
         pending = await send(service, "POST", "/rest/v1/account_reset_requests", params={"on_conflict": "user_id"},
                              headers={"Prefer": "resolution=merge-duplicates"}, json={
                                  "user_id": owner, "email": email, "request_id": request_id,

@@ -26,6 +26,41 @@ class AccountResetTest(unittest.TestCase):
             self.assertEqual(client.post(REQUEST).status_code, 401)
             self.assertEqual(client.post(CONFIRM, json={"request_id": OTHER, "code": "123456"}).status_code, 401)
 
+    def test_reset_reports_mail_configuration_and_rate_limits(self):
+        original_client = httpx.AsyncClient
+        cases = (
+            ({}, None, 503, "missing its Supabase server key"),
+            (ENV, {"code": "email_address_not_authorized"}, 503, "needs custom SMTP"),
+            (ENV, {"code": "over_email_send_rate_limit"}, 429, "email sending limit"),
+        )
+
+        for settings, auth_error, status, message in cases:
+            with self.subTest(message=message):
+                calls = []
+
+                def supabase(request):
+                    path = request.url.path
+                    calls.append(path)
+                    if path == "/auth/v1/user":
+                        return httpx.Response(200, json={"id": OWNER, "email": EMAIL, "email_confirmed_at": NOW.isoformat()})
+                    if path == "/rest/v1/account_reset_requests":
+                        self.assertEqual(request.method, "GET")
+                        return httpx.Response(200, json=[])
+                    self.assertEqual(path, "/auth/v1/otp")
+                    self.assertEqual(json.loads(request.content), {"email": EMAIL, "create_user": False})
+                    return httpx.Response(429 if status == 429 else 400, json=auth_error)
+
+                environment = {**ENV, "SUPABASE_SECRET_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": "", **settings}
+                with patch.dict(os.environ, environment), patch("main.httpx.AsyncClient", side_effect=lambda **kw: original_client(
+                    **kw, transport=httpx.MockTransport(supabase)
+                )), TestClient(app, headers={"Authorization": "Bearer account-session"}) as client:
+                    response = client.post(REQUEST)
+                self.assertEqual(response.status_code, status)
+                self.assertIn(message, response.json()["detail"])
+                self.assertEqual(calls, ["/auth/v1/user"] + (
+                    ["/rest/v1/account_reset_requests", "/auth/v1/otp"] if auth_error else []
+                ))
+
     def test_reset_verifies_code_before_deleting_and_retries_cleanup_safely(self):
         state = {}
         storage_deleted = []

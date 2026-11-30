@@ -12,6 +12,7 @@ const destructive = "min-h-11 rounded-xl bg-[#922d2c] px-4 text-sm font-semibold
 
 export function AccountReset() {
   const { session, refreshLedger, retryReceipts } = useAccount();
+  const signInEmail = session?.user.email;
   const title = useId();
   const [open, setOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -70,7 +71,7 @@ export function AccountReset() {
       <h2 className="text-sm font-semibold text-[#7d2c2a]">Reset account data</h2>
       <p className="mt-1 text-sm text-[#59685e]">Start over with an empty Oopsie account and keep your current sign-in.</p>
       {done ? <p role="status" className="mt-3 text-sm font-medium text-[#31533c]">Your Oopsie data has been reset.</p> :
-        <button type="button" disabled={!session?.user.email} onClick={() => setOpen(true)}
+        <button type="button" disabled={!session} onClick={() => setOpen(true)}
           className="mt-3 min-h-11 rounded-xl border border-red-200 px-3 text-sm font-semibold text-[#922d2c] disabled:opacity-50">
           Reset my data
         </button>}
@@ -81,6 +82,9 @@ export function AccountReset() {
           {!busy && <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-[#183c31] px-4 text-sm font-semibold text-white">Go to Overview</Link>}
         </> : <>
           <p className="mt-2 text-sm text-[#59685e]">This erases transactions, receipts, saved product names, budgets, goals, subscriptions, income schedules, preferences, and Hunt progress. This is permanent.</p>
+          {!confirmation && <p className="mt-2 wrap-break-word text-sm text-[#59685e]">{signInEmail
+            ? <>We’ll send a confirmation code to your sign-in email, <strong>{signInEmail}</strong>.</>
+            : "We’ll use the verified email on your signed-in account."}</p>}
           {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
           {confirmation ? <form className="mt-4 space-y-3" onSubmit={confirm}>
             <p className="wrap-break-word text-sm text-[#59685e]">Enter the code sent to <strong>{confirmation.email}</strong>. The reset request expires after 15 minutes.</p>
