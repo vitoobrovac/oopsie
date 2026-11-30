@@ -13,9 +13,11 @@ PHOTO_NAME = re.compile(r"[0-9a-f-]{36}\.(?:jpg|png|webp)")
 
 
 def reset_service(client: httpx.AsyncClient):
-    key = os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    key = (os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not key:
         raise HTTPException(503, "Account reset is unavailable because the Oopsie API is missing its Supabase server key.")
+    if not re.fullmatch(r"sb_secret_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", key):
+        raise HTTPException(503, "The Oopsie API has an invalid Supabase server key. Copy the full key from Supabase into the API environment.")
     headers = {"apikey": key}
     if key.startswith("eyJ"):
         headers["Authorization"] = "Bearer " + key

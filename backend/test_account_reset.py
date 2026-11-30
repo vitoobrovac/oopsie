@@ -30,6 +30,7 @@ class AccountResetTest(unittest.TestCase):
         original_client = httpx.AsyncClient
         cases = (
             ({}, None, 503, "missing its Supabase server key"),
+            ({"SUPABASE_SECRET_KEY": "sb_secret_••••"}, None, 503, "invalid Supabase server key"),
             (ENV, {"code": "email_address_not_authorized"}, 503, "needs custom SMTP"),
             (ENV, {"code": "over_email_send_rate_limit"}, 429, "email sending limit"),
         )
