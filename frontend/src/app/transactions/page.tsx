@@ -30,10 +30,10 @@ function Activity() {
         <section className="rounded-2xl border border-[#e4e9e2] bg-white p-4 sm:p-6">
           <h2 className="font-semibold">All activity · {report.rows.length} entries</h2>
           {!report.rows.length && <p className="mt-2 text-sm text-[#59685e]">Your saved transactions will appear here.</p>}
-          <ul className="mt-2 divide-y divide-[#edf0ec]">
+          <ul className="mt-3 space-y-1">
             {report.rows.slice(0, visible).map((row) => (
-              <li key={row.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                <span>
+              <li key={row.id} className={`flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm sm:gap-3 sm:px-3 ${row.amountMinor < 0 ? "bg-[#fceeee]" : "bg-[#ebf4e8]"}`}>
+                <span className="min-w-0 wrap-break-word">
                   {row.name}
                   <span className="block text-xs text-[#59685e]">{row.category} · {formatReceiptDate(row.date)}{row.merchant && " · " + row.merchant}</span>
                 </span>

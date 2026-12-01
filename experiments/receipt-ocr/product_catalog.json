@@ -114,6 +114,30 @@
     "search_aliases": ["peas", "snow peas", "mangetout"]
   },
   {
+    "id": "canteen-lunch",
+    "display_name": "Lunch meal",
+    "type": "Restaurant meal",
+    "category": "Dining out",
+    "receipt_keywords": ["RUČAK", "DNEVNI RUČAK"],
+    "search_aliases": ["lunch", "ručak", "canteen meal"]
+  },
+  {
+    "id": "pasta-with-meat",
+    "display_name": "Pasta with meat",
+    "type": "Restaurant meal",
+    "category": "Dining out",
+    "receipt_keywords": ["TJESTENINA SA MESOM", "TJESTENINA S MESOM"],
+    "search_aliases": ["pasta", "tjestenina", "meat pasta"]
+  },
+  {
+    "id": "blueberry-juice",
+    "display_name": "Blueberry juice",
+    "type": "Drink",
+    "category": "Drinks",
+    "receipt_keywords": ["NEKTAR BOROVNICA", "SOK OD BOROVNICE", "SOK BOROVNICA", "BLUEBERRY JUICE"],
+    "search_aliases": ["blueberry", "juice", "borovnica", "sok"]
+  },
+  {
     "id": "burger",
     "display_name": "Burger",
     "type": "Restaurant meal",

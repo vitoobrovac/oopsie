@@ -50,6 +50,9 @@ INVOICE_HEADER = re.compile(r"^(?:opis|description|beschreibung|desc(?:r|ri|ro)p
 INVOICE_FOOTER = re.compile(r"^(?:pdv stopa|rekapitulacija pdv|osnovica|sub\s*total|subtotal|neto iznos|ukupne naknade|ust\b|net amount|ukupno|ukupn[oi] iznos|sveukupno|gesamtpreis|invoice total|total\b|za platiti|za uplatu|iznos za plac|placeno|vec placeno|kontrolna kolicina)")
 INVOICE_IGNORED = re.compile(r"^(?:asin\s*:|mall partner|mal partner|napomena|r\.br|gift wrap|odaberi\w*|seite|stranica|poziv na broj|pdv|kom|eur|menu)\b")
 INVOICE_DELIVERY = re.compile(r"^(?:shipping charge|versandkosten|trosak dostave|dpd/gls dostavn|delivery fee)\b")
+SUBSIDY_LABEL = re.compile(r"^iznos\s+subvencij")
+CANTEEN_NUMBERS = re.compile(r"^(?:\d+[.,]\s*\d+%\s*)?(?:(\d+[.,]\d{2})\s+)*(\d+[.,]\d{2})(\d?)$")
+CANTEEN_RATE = re.compile(r"\s+\d+[.,]\s*\d+\s*%")
 
 
 @dataclass(frozen=True)
@@ -526,10 +529,85 @@ def parse_invoice(lines: list[Region], height: float, purchased_on, clock, engin
     }
 
 
+def parse_subsidized_receipt(lines: list[Region], height: float, purchased_on, clock, engine) -> dict | None:
+    subsidy = next((line for line in lines if SUBSIDY_LABEL.match(plain(line.text))), None)
+    if not subsidy:
+        return None
+    header = next((line for line in lines if INVOICE_HEADER.match(plain(line.text)) and line.y < subsidy.y), None)
+    subtotal = next((line for line in reversed(lines) if header and header.y + 2 * height < line.y < subsidy.y
+                     and re.match(r"^ukupno\s*(?::|$)", plain(line.text))), None)
+    paid = next((line for line in lines if line.y > subsidy.y and re.match(r"^za\s+platiti\b", plain(line.text))), None)
+    if not (header and subtotal and paid):
+        return None
+
+    gross = amount_at(lines, subtotal, height)
+    subsidy_amount = amount_at(lines, subsidy, height)
+    paid_lines = [line for line in lines if paid.y <= line.y <= paid.y + height * 2 and line.x >= paid.x]
+    total = amount_at(paid_lines, paid, height, below=True)
+    right = max((line.right for line in lines if abs(line.y - subtotal.y) <= height * .8
+                 and (PRICE.fullmatch(line.text) or line is subtotal)), default=subtotal.right)
+    body = [line for line in lines if header.y + height * 1.15 < line.y < subtotal.y - height * .5]
+    items, repaired = [], []
+    previous_y = header.y
+    for line in body:
+        if line.right < right - height * .9:
+            continue
+        rate = CANTEEN_RATE.search(line.text)
+        inline_name = line.text[:rate.start()].strip() if rate else ""
+        numbers = line.text[rate.start():].strip() if rate else line.text
+        match = CANTEEN_NUMBERS.fullmatch(numbers)
+        if not match:
+            continue
+        names = [name for name in body if previous_y + height * .42 < name.y <= line.y + height * .55
+                 and name.left <= header.left + height * 1.5
+                 and re.search(r"[^\W\d_]", name.text)]
+        if not inline_name and not names:
+            continue
+        name = inline_name or " ".join(part.text for part in names)
+        quantity = match[1]
+        if quantity is None:
+            candidates = [part for part in body if abs(part.y - line.y) <= height * .55
+                          and right - 4.7 * height <= part.right < line.left
+                          and re.fullmatch(r"\d+[.,]\d{2}", part.text)]
+            quantity = max(candidates, key=lambda part: part.x).text if candidates else None
+        row = {"name": name[:240], "line_total_minor": cents(match[2]), "spending_category": "Dining out"}
+        if quantity:
+            row["quantity"] = float(quantity.replace(",", "."))
+        items.append(row)
+        if match[3]:
+            repaired.append(row)
+        previous_y = line.y
+
+    adjustments = [{"type": "discount", "name": "Student meal subsidy", "line_total_minor": -subsidy_amount}] if subsidy_amount and subsidy_amount > 0 else []
+    verified = (gross is not None and total is not None and subsidy_amount is not None
+                and 0 <= subsidy_amount <= gross and gross - subsidy_amount == total)
+    if repaired and (not verified or sum(row["line_total_minor"] for row in items) != gross):
+        for row in repaired:
+            row["line_total_minor"] = None
+    computed = sum(row["line_total_minor"] or 0 for row in items + adjustments)
+    matches = bool(items and verified and computed == total and all(row["line_total_minor"] is not None for row in items))
+    warnings = [] if matches else ["Check the item prices, subsidy and amount paid against the original receipt."]
+    currency = next((CURRENCIES[mark[0]] for line in paid_lines
+                     if (mark := CURRENCY.search(line.text.upper()))), None)
+    merchant_lines = [line for line in lines if line.y < header.y]
+    store = pick_store(merchant_lines, header.y)
+    if any(re.search(r"studentsk\w*\s+centar\s+u\s+varazdi", plain(line.text)) for line in merchant_lines):
+        store = "Studentski centar u Varaždinu"
+    return {
+        "status": "needs_review", "source_engine": engine, "store": store, "date": purchased_on, "time": clock,
+        "currency": currency, "total_minor": total, "items": items, "adjustments": adjustments,
+        "reconciliation": {"matched_total_minor": computed, "matches_printed_total": matches, "unmatched_amounts_minor": []},
+        "warnings": warnings,
+    }
+
+
 def parse_receipt(payload: dict) -> dict:
     lines = regions(payload)
     height = max(8, median([line.height for line in lines]) if lines else 24)
     purchased_on, clock, date_y = find_date(lines)
+    subsidized = parse_subsidized_receipt(lines, height, purchased_on, clock, payload.get("engine"))
+    if subsidized:
+        return subsidized
     invoice = parse_invoice(lines, height, purchased_on, clock, payload.get("engine"))
     if invoice:
         return invoice

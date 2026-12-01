@@ -22,6 +22,46 @@ def draft(*body):
 
 
 class ParserTest(unittest.TestCase):
+    def test_subsidized_canteen_uses_paid_total_and_checks_noisy_prices(self):
+        for subtotal, last_price in (("5,21", 168), ("5,25", None)):
+            with self.subTest(subtotal=subtotal):
+                result = parse_receipt({"lines": [
+                    line("Studentski centar u Varazdiru", 45, 20, 200),
+                    line("Datum: 04.12.2026", 20, 53, 105),
+                    line("Artikl", 20, 88, 52),
+                    line("% subv. Cij.", 135, 91, 100),
+                    line("Kol. Ukupno", 253, 96, 95),
+                    line("Rucak 8", 20, 126, 62),
+                    line("71,24% 3,00", 135, 132, 100),
+                    line("1,00 3,00", 253, 135, 95),
+                    line("Sok nektar borovnica", 20, 152, 238),
+                    line("50, 00% 0,53", 135, 178, 100),
+                    line("1,00", 253, 184, 39),
+                    line("0,53", 309, 184, 39),
+                    line("Tjestenina sa mesom", 20, 200, 145),
+                    line("71,24%", 135, 222, 48),
+                    line("1,58", 193, 224, 40),
+                    line("1,00", 253, 226, 39),
+                    line("1,683", 309, 228, 39),
+                    line("Ukupno:", 20, 263, 65),
+                    line(subtotal, 309, 266, 39),
+                    line("Iznos subvencije:", 20, 289, 140),
+                    line("3,61", 309, 291, 39),
+                    line("ZA PLATITI:", 20, 314, 160),
+                    line("1,60 EUR", 253, 335, 95),
+                    line("Preostalo subvencije: 66,95", 20, 410, 320),
+                ]})
+                self.assertEqual(result["store"], "Studentski centar u Varaždinu")
+                self.assertEqual(result["date"], "2026-12-04")
+                self.assertEqual(result["currency"], "EUR")
+                self.assertEqual(result["total_minor"], 160)
+                self.assertEqual(result["reconciliation"]["matches_printed_total"], last_price is not None)
+                self.assertEqual([row["name"] for row in result["items"]],
+                                 ["Rucak 8", "Sok nektar borovnica", "Tjestenina sa mesom"])
+                self.assertEqual([row["line_total_minor"] for row in result["items"]], [300, 53, last_price])
+                self.assertEqual([row["quantity"] for row in result["items"]], [1, 1, 1])
+                self.assertEqual(result["adjustments"][0]["line_total_minor"], -361)
+
     def test_invoice_allocates_verified_tax_and_uses_issue_date(self):
         result = parse_receipt({"lines": [
             line("Example craft supply", 20, 20, 170),
